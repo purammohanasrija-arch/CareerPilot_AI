@@ -4,6 +4,11 @@
 
 CareerPilot AI is a beginner/intermediate-friendly career development application built for the Build Your First AI App 2026 hackathon. It uses React, FastAPI, Gemini and PyMuPDF to help students understand and improve their career readiness.
 
+## Live Demo
+
+- **Web App (Vercel)**: https://career-pilot-ai-pied-nine.vercel.app/
+- **API Docs (Render)**: https://careerpilot-ai-5clp.onrender.com/docs
+
 ## Features
 
 - **Resume Analyzer:** Upload a PDF or paste resume text to receive a score, strengths, improvement suggestions, detected skills and suggested roles.
