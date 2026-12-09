@@ -137,6 +137,11 @@ Open the local URL printed by Vite, usually http://localhost:5173.
 | POST | `/api/interview` | Interview question generation |
 | POST | `/api/roadmap` | Learning roadmap generation |
 
+## Deployment
+
+- **Backend (Render)**: Deploy [backend](backend) using [render.yaml](render.yaml) (`pip install -r requirements.txt` and `uvicorn main:app --host 0.0.0.0 --port $PORT`), and configure `GEMINI_API_KEY`, `GEMINI_MODEL`, and `FRONTEND_ORIGINS` (your Vercel URL) in Render environment variables.
+- **Frontend (Vercel)**: Import the repository with **Root Directory** set to `frontend`, build command `npm run build`, output directory `dist`, and set `VITE_API_URL` to your deployed Render backend URL.
+
 ## Privacy and limitations
 
 - The starter app does not save resumes or analysis history to a database.
