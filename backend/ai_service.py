@@ -21,40 +21,69 @@ def _extract_json(text: str):
                 pass
     raise ValueError("The AI returned an unreadable response. Please try again.")
 
+FALLBACK_MODELS = (
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+)
+RETRYABLE_MARKERS = (
+    "503",
+    "429",
+    "504",
+    "404",
+    "UNAVAILABLE",
+    "RESOURCE_EXHAUSTED",
+    "DEADLINE_EXCEEDED",
+    "NOT_FOUND",
+)
+
+
+def _is_retryable(error_message: str) -> bool:
+    return any(marker in error_message for marker in RETRYABLE_MARKERS)
+
+
 async def generate_json(prompt: str):
-    """Send a prompt to Gemini and parse the JSON response, retrying transient capacity errors."""
+    """Send a prompt to Gemini and parse JSON, falling back across Flash models on spikes."""
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key or api_key == "replace_with_your_api_key":
         raise HTTPException(
             status_code=503,
             detail="Gemini API key is missing. Add GEMINI_API_KEY to backend/.env."
         )
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    client = genai.Client(api_key=api_key)
+    primary_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    candidates = [primary_model] + [m for m in FALLBACK_MODELS if m != primary_model]
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=25000))
     config = types.GenerateContentConfig(
         temperature=0.3,
         response_mime_type="application/json",
     )
-    last_exc = None
-    for attempt in range(3):
-        try:
-            response = await asyncio.to_thread(
-                client.models.generate_content,
-                model=model,
-                contents=prompt,
-                config=config,
-            )
-            if not response.text:
-                raise ValueError("The AI returned an empty response.")
-            return _extract_json(response.text)
-        except HTTPException:
-            raise
-        except Exception as exc:
-            last_exc = exc
-            msg = str(exc)
-            is_transient = any(code in msg for code in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"))
-            if is_transient and attempt < 2:
-                await asyncio.sleep(1.5 * (attempt + 1))
-                continue
-            raise HTTPException(status_code=502, detail=f"Gemini request failed: {msg}")
-    raise HTTPException(status_code=502, detail=f"Gemini request failed: {last_exc}")
+
+    last_msg = ""
+    for index, model in enumerate(candidates):
+        max_attempts = 2 if index == 0 else 1
+        for attempt in range(max_attempts):
+            try:
+                response = await asyncio.to_thread(
+                    client.models.generate_content,
+                    model=model,
+                    contents=prompt,
+                    config=config,
+                )
+                if not response.text:
+                    raise ValueError("The AI returned an empty response.")
+                return _extract_json(response.text)
+            except HTTPException:
+                raise
+            except Exception as exc:
+                last_msg = str(exc)
+                if not _is_retryable(last_msg):
+                    raise HTTPException(status_code=502, detail=f"Gemini request failed: {last_msg}")
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep(1.0)
+                    continue
+                break
+
+    raise HTTPException(
+        status_code=503,
+        detail="Gemini AI is temporarily busy across available models. Please try again in a few seconds.",
+    )
